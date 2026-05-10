@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web Image Cropper</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f8f9fa; height: 100vh; display: flex; flex-direction: column; }
+        .main-container { flex: 1; display: flex; overflow: hidden; }
+        .sidebar { width: 320px; background: white; border-right: 1px solid #dee2e6; display: flex; flex-direction: column; }
+        .config-panel { padding: 15px; border-bottom: 2px solid #dee2e6; background: #f1f3f5; }
+        .image-list-container { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
+        .image-list { flex: 1; padding: 10px; }
+        .image-item { padding: 8px; border-bottom: 1px solid #eee; cursor: pointer; font-size: 0.85rem; word-break: break-all; }
+        .image-item:hover { background: #f1f3f5; }
+        .image-item.active { background: #e7f5ff; color: #1971c2; font-weight: bold; }
+        .workspace { flex: 1; display: flex; flex-direction: column; padding: 20px; align-items: center; justify-content: center; background: #e9ecef; position: relative; }
+        .cropper-container { max-width: 100%; max-height: 75vh; background: white; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .controls { margin-top: 20px; display: flex; gap: 10px; }
+        .instructions { position: absolute; top: 20px; right: 20px; background: rgba(0,0,0,0.7); color: white; padding: 10px 15px; border-radius: 8px; pointer-events: none; font-size: 0.9rem; }
+        .folder-input-group { margin-bottom: 10px; }
+        .folder-path-display { font-size: 0.75rem; color: #666; margin-top: 2px; font-style: italic; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-dark bg-dark px-3">
+        <span class="navbar-brand">Manual Image Cropper (Web)</span>
+        <span class="text-light" id="progress-text">Ready</span>
+    </nav>
+
+    <div class="main-container">
+        <div class="sidebar">
+            <div class="config-panel">
+                <h6>Settings</h6>
+                <div class="folder-input-group">
+                    <label class="form-label mb-1 small">Input Folder</label>
+                    <div class="input-group input-group-sm">
+                        <button class="btn btn-outline-secondary" type="button" onclick="browseFolder('input')">Browse</button>
+                        <input type="text" id="input-path" class="form-control" readonly>
+                    </div>
+                </div>
+                <div class="folder-input-group">
+                    <label class="form-label mb-1 small">Output Folder</label>
+                    <div class="input-group input-group-sm">
+                        <button class="btn btn-outline-secondary" type="button" onclick="browseFolder('output')">Browse</button>
+                        <input type="text" id="output-path" class="form-control" readonly>
+                    </div>
+                </div>
+                <div class="folder-input-group">
+                    <label class="form-label mb-1 small">Output Size (Pixels)</label>
+                    <div class="row g-2 align-items-center">
+                        <div class="col">
+                            <input type="range" id="crop-size-slider" class="form-range" min="64" max="1024" step="8" value="224" oninput="syncSizeInput(this.value)">
+                        </div>
+                        <div class="col-auto" style="width: 80px;">
+                            <input type="number" id="crop-size" class="form-control form-control-sm" value="224" oninput="syncSizeSlider(this.value)">
+                        </div>
+                        <div class="col-auto">
+                            <button class="btn btn-sm btn-success" onclick="applySettings()">Apply</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="image-list-container">
+                <div class="p-2 border-bottom bg-light d-flex justify-content-between align-items-center">
+                    <strong>Image Queue</strong>
+                    <span class="badge bg-secondary" id="queue-count">0</span>
+                </div>
+                <div class="image-list" id="image-list"></div>
+            </div>
+
+            <div class="image-list-container border-top" style="height: 30%;">
+                <div class="p-2 border-bottom bg-light d-flex justify-content-between align-items-center">
+                    <strong>Output Gallery</strong>
+                    <span class="badge bg-success" id="output-count">0</span>
+                </div>
+                <div class="image-list" id="output-list" style="background: #fdfdfe;"></div>
+            </div>
+        </div>
+        
+        <div class="workspace">
+            <div class="instructions">
+                <strong>Hotkeys:</strong><br>
+                S: Save & Next<br>
+                Q: Skip Image<br>
+                R: Reset Selection
+            </div>
+            
+            <div class="cropper-container">
+                <img id="current-image" src="" style="max-width: 100%; display: none;">
+                <div id="no-image-message" class="p-5 text-center text-muted">
+                    <h5>No image selected</h5>
+                    <p>Select folders and click Apply to start.</p>
+                </div>
+            </div>
+
+            <div class="controls">
+                <button class="btn btn-secondary" onclick="resetCrop()">Reset (R)</button>
+                <button class="btn btn-warning" onclick="skipImage()">Skip (Q)</button>
+                <button class="btn btn-primary btn-lg" onclick="saveCrop()">Save & Next (S)</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
+    <script>
+        let images = [];
+        let currentIndex = -1;
+        let cropper = null;
+        const imageElement = document.getElementById('current-image');
+        const noImageMsg = document.getElementById('no-image-message');
+
+        async function loadConfig() {
+            const res = await fetch('/api/config');
+            const config = await res.json();
+            document.getElementById('input-path').value = config.input_dir;
+            document.getElementById('output-path').value = config.output_dir;
+            document.getElementById('crop-size').value = config.size;
+            document.getElementById('crop-size-slider').value = config.size;
+            
+            if (config.input_dir && config.output_dir) {
+                fetchImages();
+            }
+        }
+
+        function syncSizeInput(val) {
+            document.getElementById('crop-size').value = val;
+        }
+
+        function syncSizeSlider(val) {
+            document.getElementById('crop-size-slider').value = val;
+        }
+
+        async function browseFolder(type) {
+            const res = await fetch('/api/select-folder', { method: 'POST' });
+            const data = await res.json();
+            if (data.path) {
+                document.getElementById(`${type}-path`).value = data.path;
+            }
+        }
+
+        async function applySettings() {
+            const config = {
+                input_dir: document.getElementById('input-path').value,
+                output_dir: document.getElementById('output-path').value,
+                size: parseInt(document.getElementById('crop-size').value)
+            };
+
+            const res = await fetch('/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(config)
+            });
+
+            if (res.ok) {
+                currentIndex = -1;
+                fetchImages();
+            }
+        }
+
+        async function fetchImages() {
+            const res = await fetch('/api/images');
+            images = await res.json();
+            renderList();
+            fetchOutputImages(); // Update output gallery too
+            if (images.length > 0 && currentIndex === -1) {
+                loadImage(0);
+            } else if (images.length === 0) {
+                imageElement.style.display = 'none';
+                noImageMsg.style.display = 'block';
+                if (cropper) {
+                    cropper.destroy();
+                    cropper = null;
+                }
+            }
+        }
+
+        async function fetchOutputImages() {
+            const res = await fetch('/api/output-images');
+            const data = await res.json();
+            const list = document.getElementById('output-list');
+            list.innerHTML = '';
+            data.images.forEach(name => {
+                const div = document.createElement('div');
+                div.className = 'image-item';
+                div.style.borderLeft = '3px solid #40c057';
+                div.innerText = name;
+                list.appendChild(div);
+            });
+            document.getElementById('output-count').innerText = data.count;
+        }
+
+        function renderList() {
+            const list = document.getElementById('image-list');
+            list.innerHTML = '';
+            images.forEach((name, i) => {
+                const div = document.createElement('div');
+                div.className = `image-item ${i === currentIndex ? 'active' : ''}`;
+                div.innerText = name;
+                div.onclick = () => loadImage(i);
+                list.appendChild(div);
+            });
+            document.getElementById('queue-count').innerText = images.length;
+            document.getElementById('progress-text').innerText = images.length > 0 ? `Image ${currentIndex + 1}/${images.length}` : 'No images found';
+        }
+
+        function loadImage(index) {
+            if (index < 0 || index >= images.length) return;
+            currentIndex = index;
+            renderList();
+
+            if (cropper) {
+                cropper.destroy();
+                cropper = null;
+            }
+
+            noImageMsg.style.display = 'none';
+            imageElement.src = `/image/${images[currentIndex]}?t=${new Date().getTime()}`;
+            imageElement.style.display = 'block';
+            
+            imageElement.onload = () => {
+                cropper = new Cropper(imageElement, {
+                    aspectRatio: 1,
+                    viewMode: 1,
+                    autoCropArea: 0.8,
+                    responsive: true,
+                    restore: false,
+                });
+            };
+        }
+
+        function resetCrop() {
+            if (cropper) cropper.reset();
+        }
+
+        function skipImage() {
+            if (currentIndex < images.length - 1) {
+                loadImage(currentIndex + 1);
+            } else {
+                alert("All images processed!");
+            }
+        }
+
+        async function saveCrop() {
+            if (!cropper || currentIndex === -1) return;
+
+            // Automatically apply current size before cropping to ensure it matches UI
+            const config = {
+                input_dir: document.getElementById('input-path').value,
+                output_dir: document.getElementById('output-path').value,
+                size: parseInt(document.getElementById('crop-size').value)
+            };
+            
+            await fetch('/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(config)
+            });
+
+            const data = cropper.getData();
+            const filename = images[currentIndex];
+
+            try {
+                const response = await fetch('/api/crop', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        filename: filename,
+                        x: Math.round(data.x),
+                        y: Math.round(data.y),
+                        width: Math.round(data.width),
+                        height: Math.round(data.height)
+                    })
+                });
+
+                if (response.ok) {
+                    fetchOutputImages(); // Refresh output list immediately
+                    skipImage();
+                } else {
+                    const err = await response.json();
+                    alert("Error: " + err.detail);
+                }
+            } catch (e) {
+                alert("Failed to save crop");
+            }
+        }
+
+        // Hotkeys
+        window.addEventListener('keydown', (e) => {
+            const key = e.key.toLowerCase();
+            if (key === 's') saveCrop();
+            if (key === 'q') skipImage();
+            if (key === 'r') resetCrop();
+        });
+
+        loadConfig();
+        // Periodic refresh of output gallery every 5 seconds
+        setInterval(fetchOutputImages, 5000);
+    </script>
+</body>
+</html>

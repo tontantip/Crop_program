@@ -15,3 +15,8 @@ ngrok-v3-stable-windows-amd64/
 # OS Specific
 .DS_Store
 Thumbs.db
+
+# Splite Pic Tool Local Data
+splite_pic/backend/config.json
+splite_pic/backend/classification_history.json
+

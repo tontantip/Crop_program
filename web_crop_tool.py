@@ -90,6 +90,9 @@ async def crop_image(req: CropRequest):
     input_path = Path(config["input_dir"]) / req.filename
     output_dir = Path(config["output_dir"])
     
+    if input_path.parent.resolve() == output_dir.resolve():
+        raise HTTPException(status_code=400, detail="Input and Output folders are the same. Overwriting is disabled.")
+
     if not input_path.exists():
         raise HTTPException(status_code=404, detail="Source image not found")
 
@@ -118,7 +121,7 @@ async def crop_image(req: CropRequest):
     final_img = cv2.resize(roi, (config["size"], config["size"]), interpolation=cv2.INTER_AREA)
     
     # Save
-    output_path = output_dir / f"{input_path.stem}_cropped{input_path.suffix}"
+    output_path = output_dir / input_path.name
     cv2.imwrite(str(output_path), final_img)
     
     return {"status": "success", "path": str(output_path)}

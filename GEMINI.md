@@ -52,7 +52,7 @@ Both versions share a consistent set of keyboard shortcuts:
 - **'Esc'**: (Desktop version) Exit the program.
 
 ### File Naming
-Saved images follow the convention: `{original_name}_cropped{extension}`.
+Saved images are saved using their original filename: `{original_name}{extension}`.
 
 ### Folder Selection
 If no directory paths are provided as command-line arguments, the tool will automatically open a native system folder dialog for both input and output paths.

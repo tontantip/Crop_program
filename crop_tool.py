@@ -155,10 +155,8 @@ class ImageCropper:
                         # Resize to output size
                         final_img = cv2.resize(roi, (self.output_size, self.output_size), interpolation=cv2.INTER_AREA)
                         
-                        # Use suffix for filename
-                        name_stem = image_path.stem
-                        suffix = image_path.suffix
-                        output_path = output_dir / f"{name_stem}_cropped{suffix}"
+                        # Use original filename
+                        output_path = output_dir / image_path.name
                         
                         cv2.imwrite(str(output_path), final_img)
                         print(f"Saved to: {output_path}")
@@ -190,6 +188,8 @@ def main():
     args = parser.parse_args()
 
     input_dir = args.input_dir
+    output_dir = args.output_dir
+
     if not input_dir:
         print("Select the input folder containing original images...")
         input_dir = select_folder("Select Input Folder (Source Images)")
@@ -197,13 +197,24 @@ def main():
             print("No input folder selected. Exiting.")
             return
 
-    output_dir = args.output_dir
     if not output_dir:
         print("Select the output folder to save cropped images...")
         output_dir = select_folder("Select Output Folder (Save Cropped Images)")
         if not output_dir:
             print("No output folder selected. Exiting.")
             return
+
+    # Check if input and output directories are the same
+    if Path(input_dir).resolve() == Path(output_dir).resolve():
+        import tkinter as tk
+        from tkinter import messagebox
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        messagebox.showerror("Error", "Input and Output folders cannot be the same! Please select a different output folder.")
+        root.destroy()
+        print("Error: Input and Output folders cannot be the same.")
+        return
 
     if args.size <= 0:
         print("Error: Size must be a positive integer.")
